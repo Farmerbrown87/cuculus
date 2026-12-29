@@ -29,3 +29,5 @@ for i,(name,subtitle,layout) in enumerate(faces):
     out.paste(im.resize((960,560),Image.Resampling.NEAREST).convert("RGB"),(40,y+35))
     d.rectangle((39,y+34,1000,y+595),outline="#646464")
 out.save(out_dir/"clock-face-comparison.png")
+# Additional opt-in Terminal example with a reserved documentation IP.
+render("terminal",now,weather,notice,demo=True,ip_address="192.0.2.42").save(out_dir/"terminal-ip.png")

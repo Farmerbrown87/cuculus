@@ -48,6 +48,22 @@ Copy `config.example.json` to `config.json`. The example uses central London; ed
 
 Weather from [Open-Meteo](https://open-meteo.com/en/docs) is fetched at most once per 15 minutes when successful, with a seven-second network timeout. If offline, a recent cache is marked stale after 15 minutes; after two hours it is unavailable rather than inventing values. Yesterday's high/low is not reused as today's. The weather timestamp is the local time we last fetched data, not a physical sensor reading. Weather errors do not prevent the time rendering.
 
+### Terminal identity and network status
+
+The Terminal header uses the actual system hostname, in capitals (for example, `CUCULUS / TTY`). Set the optional `terminal_hostname` string in your local config to override that title; leave it `null` to use the host name automatically.
+
+Set `"show_ip": true` in `config.json`, or add `--show-ip` to the clock command, to show the local IPv4 address below the date. It is off by default; `--no-show-ip` overrides the configuration. The IP is refreshed with the clock and selected from the local routing/address table, using the standard Linux `ip` utility (iproute2). It sends no network traffic to discover the address. On a host with several routes (including VPNs), it may display the address of the selected route. When no address is available it shows `IP UNAVAILABLE`. It never looks up your public IP.
+
+Try the fixed sample without touching the display:
+
+```bash
+python3 clock.py --demo --layout terminal --show-ip --out terminal-ip.png
+```
+
+![Terminal with the optional IP field enabled](previews/terminal-ip.png)
+
+The example uses a reserved documentation address. Actual network information is not included in this repository.
+
 ## 2. First display test on Pi Zero 2 W
 
 **Hardware verified on a Raspberry Pi Zero 2 W with the exact Waveshare 3.7-inch HAT, 29 December 2026.** All 21 automated tests passed on that Pi. The terminal layout displayed live time and weather, including after installation as a systemd service. This does not guarantee compatibility with other display variants.

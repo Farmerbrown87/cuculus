@@ -30,3 +30,8 @@ Run the tests from the project directory as described in README.md. Check the ph
 - 18 application tests passed after anonymising configuration and updating the terminal title. Three optional vendor tests were skipped in this run because the manufacturer driver was not supplied; all 21 had passed on the Pi earlier that day.
 - Regenerated all four preview PNGs, comparison and print proof using the repository source.
 - A sample systemd unit is supplied; adjust the path and user before installing.
+
+## Configurable terminal identity (29 December 2026)
+
+- Automatic hostname (override optional) and optional IP line added. 22 application tests passed, including hostname overrides, route-table discovery, isolated LAN fallback, unavailable address handling, and CLI/config toggles. The three vendor-packing tests were skipped because the vendor driver was not supplied for this run.
+- The new terminal preview contains only fictional demo data. The IP line is within the unused space under the date; no other face changes. Real Pi hardware was not modified or retested for this update.

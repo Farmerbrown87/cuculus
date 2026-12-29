@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
-from PIL import Image
+from PIL import Image, ImageChops
 import clock
 import mail_to_notice as mail
 
@@ -78,6 +78,55 @@ class RendererTests(unittest.TestCase):
     def test_dst(self):
         utc=datetime(2026,7,1,12,0,tzinfo=timezone.utc)
         self.assertEqual(utc.astimezone(ZoneInfo("Europe/London")).strftime("%H:%M"),"13:00")
+
+class TerminalIdentityTests(unittest.TestCase):
+    @patch("clock.socket.gethostname", return_value="smart-pi")
+    def test_hostname_default_and_override(self, gethostname):
+        self.assertEqual(clock.terminal_hostname(), "SMART-PI")
+        self.assertEqual(clock.terminal_hostname("override"), "OVERRIDE")
+        self.assertEqual(clock.terminal_hostname(demo=True), "CUCULUS")
+        with self.assertRaises(ValueError):
+            clock.terminal_hostname(123)
+
+    @patch("clock.subprocess.run")
+    def test_local_address_route_and_fallback(self, run):
+        run.return_value.stdout = '[{"prefsrc":"192.0.2.42"}]'
+        self.assertEqual(clock.local_ipv4(), "192.0.2.42")
+        run.side_effect = [
+            subprocess.CalledProcessError(2, "ip"),
+            SimpleNamespace(stdout='[{"ifname":"wlan0","addr_info":[{"local":"192.0.2.43"}]}]'),
+        ]
+        self.assertEqual(clock.local_ipv4(), "192.0.2.43")
+        run.side_effect = FileNotFoundError()
+        self.assertIsNone(clock.local_ipv4())
+
+    def test_identity_render_only_changes_terminal_fields(self):
+        now,wx,notice=clock.demo_data(NOW.tzinfo)
+        baseline=clock.render("terminal",now,wx,notice)
+        altered=clock.render("terminal",now,wx,notice,hostname="SMART-PI")
+        self.assertNotEqual(baseline.tobytes(),altered.tobytes())
+        self.assertLessEqual(ImageChops.difference(baseline,altered).getbbox()[3],27)
+        with_ip=clock.render("terminal",now,wx,notice,ip_address="192.0.2.42")
+        bbox=ImageChops.difference(baseline,with_ip).getbbox()
+        self.assertGreaterEqual(bbox[1],192)
+        self.assertLessEqual(bbox[3],206)
+        self.assertEqual(set(with_ip.tobytes()),set(clock.PALETTE))
+        for face in ("instrument","railway","almanac"):
+            self.assertEqual(clock.render(face,now,wx,notice).tobytes(),
+                             clock.render(face,now,wx,notice,hostname="OTHER",ip_address="192.0.2.42").tobytes())
+
+    def test_cli_demo_ip_and_hide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg=Path(tmp)/"config.json"
+            cfg.write_text(json.dumps({"show_ip":True,"terminal_hostname":"TEST-PI"}))
+            enabled=Path(tmp)/"with.png"
+            disabled=Path(tmp)/"without.png"
+            for out,extra in [(enabled,[]),(disabled,["--no-show-ip"])]:
+                result=subprocess.run([sys.executable,str(ROOT/"clock.py"),"--config",str(cfg),
+                    "--demo","--layout","terminal","--out",str(out),*extra],
+                    capture_output=True,timeout=15)
+                self.assertEqual(result.returncode,0,result.stderr)
+            self.assertNotEqual(enabled.read_bytes(),disabled.read_bytes())
 
 class WeatherTests(unittest.TestCase):
     def setUp(self):

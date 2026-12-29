@@ -8,6 +8,9 @@ import json
 import logging
 import math
 import signal
+import socket
+import subprocess
+from ipaddress import IPv4Address
 import sys
 import tempfile
 import time
@@ -328,15 +331,63 @@ def weather_status(wx, now):
     return ("WX STALE " if wx.stale else "WX ") + stamp
 
 
-def instrument(d, now, wx, notice, place, demo, *, monospace=False):
+def terminal_hostname(override=None, *, demo=False):
+    """Use the device's host name, or an explicitly configured display name."""
+    if override is not None and (not isinstance(override, str) or not safe_text(override)):
+        raise ValueError("terminal_hostname must be non-empty text or null")
+    name = override if override is not None else ("CUCULUS" if demo else socket.gethostname())
+    return safe_text(name, 63).upper() or "HOST"
+
+
+def local_ipv4():
+    """Read the kernel's routing table; no packet, DNS lookup or public-IP service."""
+    try:
+        result = subprocess.run(
+            ["ip", "-j", "-4", "route", "get", "192.0.2.1"],
+            capture_output=True, text=True, check=True, timeout=2,
+        )
+        rows = json.loads(result.stdout)
+        if rows:
+            address = IPv4Address(rows[0]["prefsrc"])
+            if not (address.is_loopback or address.is_unspecified or address.is_multicast):
+                return str(address)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, IndexError):
+        pass
+    # An isolated LAN may have no default route. Prefer physical network interfaces.
+    try:
+        result = subprocess.run(
+            ["ip", "-j", "-4", "address", "show", "up", "scope", "global"],
+            capture_output=True, text=True, check=True, timeout=2,
+        )
+        rows = json.loads(result.stdout)
+        for row in sorted(rows, key=lambda row: not row.get("ifname", "").startswith(("eth", "en", "wl"))):
+            for addr in row.get("addr_info", []):
+                address = IPv4Address(addr["local"])
+                if not (address.is_loopback or address.is_unspecified or address.is_multicast):
+                    return str(address)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, IndexError):
+        pass
+    return None
+
+
+def instrument(d, now, wx, notice, place, demo, *, monospace=False, hostname="CUCULUS", ip_address=None):
     weekday, date = date_parts(now)
-    draw_fit(d, "CUCULUS  /  TTY" if monospace else "CORVUS  /  01", (15,9,235,18), 15, style="monobold")
+    # Keep / TTY visible even when the hostname is unusually long.
+    if monospace:
+        label_font = font("monobold", 15)
+        name = trim(d, hostname, label_font, 235 - d.textlength("  /  TTY", font=label_font))
+        title = f"{name}  /  TTY"
+    else:
+        title = "CORVUS  /  01"
+    draw_fit(d, title, (15,9,235,18), 15, style="monobold")
     draw_fit(d, place.upper(), (255,9,210,18), 14, style="mono", align="right")
     d.line((15,34,465,34), fill=BLACK, width=2)
     d.line((321,45,321,195), fill=DARK, width=2)
     draw_fit(d, now.strftime("%H:%M"), (12,43,302,91), 100, style="monobold" if monospace else "bold")
     draw_fit(d, weekday.upper(), (16,141,296,21), 19, style="monobold")
     draw_fit(d, date.upper(), (16,167,296,25), 23, style="mono")
+    if monospace and ip_address is not None:
+        draw_fit(d, "IP " + ip_address, (16,192,296,14), 13, style="mono")
     weather_icon(d, 371,40,wx.condition,s=1.03)
     draw_fit(d, wx.temperature, (333,83,132,55), 51, style="monobold" if monospace else "bold", align="center")
     draw_fit(d, wx.condition, (330,142,137,21), 16, style="monobold" if monospace else "bold", align="center")
@@ -348,8 +399,8 @@ def instrument(d, now, wx, notice, place, demo, *, monospace=False):
     wrap_notice(d, ("> " if monospace else "") + (notice or "No new messages."), (15,234,450,39), size=17 if monospace else 18, lines=2, style="mono" if monospace else "sans")
 
 
-def terminal(d, now, wx, notice, place, demo):
-    instrument(d, now, wx, notice, place, demo, monospace=True)
+def terminal(d, now, wx, notice, place, demo, *, hostname="CUCULUS", ip_address=None):
+    instrument(d, now, wx, notice, place, demo, monospace=True, hostname=hostname, ip_address=ip_address)
 
 
 def railway(d, now, wx, notice, place, demo):
@@ -401,13 +452,16 @@ def almanac(d, now, wx, notice, place, demo):
     draw_fit(d,"DEMO" if demo else weather_status(wx,now),(211,256,253,15),13,style="mono")
 
 
-def render(layout, now, wx, notice="", place="London", demo=False):
+def render(layout, now, wx, notice="", place="London", demo=False, *, hostname="CUCULUS", ip_address=None):
     if layout not in LAYOUTS:
         raise ValueError("Unknown layout")
     image = Image.new("L", (WIDTH, HEIGHT), WHITE)
-    {"instrument":instrument,"railway":railway,"almanac":almanac,"terminal":terminal}[layout](
-        ImageDraw.Draw(image), now, wx, safe_text(notice), safe_text(place,80), demo
-    )
+    draw = ImageDraw.Draw(image)
+    args = (draw, now, wx, safe_text(notice), safe_text(place,80), demo)
+    if layout == "terminal":
+        terminal(*args, hostname=safe_text(hostname,63).upper(), ip_address=ip_address)
+    else:
+        {"instrument":instrument,"railway":railway,"almanac":almanac}[layout](*args)
     # The Waveshare 3.7-inch driver's four exact input tones are
     # 0x00, 0x80, 0xC0 and 0xFF. No dither or out-of-range greys.
     lookup = [min(PALETTE, key=lambda grey: abs(grey-v)) for v in range(256)]
@@ -463,6 +517,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=ROOT/"config.json")
     parser.add_argument("--layout", choices=LAYOUTS)
+    parser.add_argument("--show-ip", action=argparse.BooleanOptionalAction, default=None,
+                        help="Show local IPv4 address on the terminal face")
     parser.add_argument("--out", type=Path, default=ROOT/"clock.png")
     parser.add_argument("--demo", action="store_true", help="Fixed sample data; no network")
     parser.add_argument("--offline", action="store_true", help="No weather API calls")
@@ -485,6 +541,10 @@ def main(argv=None):
         place = cfg.get("place", "London")
         if not isinstance(place,str):
             raise ValueError("place must be text")
+        hostname = terminal_hostname(cfg.get("terminal_hostname"), demo=args.demo) if layout == "terminal" else "CUCULUS"
+        show_ip = cfg.get("show_ip", False) if args.show_ip is None else args.show_ip
+        if not isinstance(show_ip, bool):
+            raise ValueError("show_ip must be true or false")
         while True:
             if args.demo:
                 now,wx,notice = demo_data(tz)
@@ -494,7 +554,10 @@ def main(argv=None):
                 # unnecessarily age the displayed time.
                 now = datetime.now(tz)
                 notice = read_notice(args.notice_file, now.timestamp())
-            image = render(layout,now,wx,notice,place,args.demo)
+            ip_address = None
+            if layout == "terminal" and show_ip:
+                ip_address = "192.0.2.42" if args.demo else (local_ipv4() or "UNAVAILABLE")
+            image = render(layout,now,wx,notice,place,args.demo,hostname=hostname,ip_address=ip_address)
             args.out.parent.mkdir(parents=True,exist_ok=True)
             image.save(args.out)
             if args.hardware:
