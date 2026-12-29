@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.bak
+.env
+.env.*
+config.json
+notice.json
+notice.txt
+weather-cache.json
+clock.png
+*.pem
+*.key
