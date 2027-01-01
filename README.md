@@ -66,6 +66,24 @@ python3 clock.py --demo --layout terminal --show-ip --out terminal-ip.png
 
 The example uses a reserved documentation address. Actual network information is not included in this repository.
 
+To show the optional native four-grey Cuculus cuckoo in the footer, set
+`"show_cuculus_icon": true` in your local configuration. It is off by default.
+The icon appears between the solar times in daylight mode or beside the notice
+in message mode. The other layouts are unchanged. If the bundled PNG is missing
+or damaged, the clock falls back to the icon-free face.
+
+```bash
+python3 clock.py --demo --layout terminal --show-cuculus-icon --show-ip --out terminal-cuculus.png
+```
+
+![Terminal with the optional Cuculus icon and IP field enabled](previews/terminal-cuculus.png)
+
+The illustration is a static, 52 × 52 pixel grayscale adaptation of the
+Cuculus cuckoo avatar. The full-colour transparent artwork is in
+`assets/cuculus-avatar.png`; the display-ready version is `assets/cuculus-icon.png`. It needs no
+network access or additional dependencies.
+
+
 ## 2. First display test on Pi Zero 2 W
 
 **Hardware verified on a Raspberry Pi Zero 2 W with the exact Waveshare 3.7-inch HAT, 29 December 2026.** All 21 automated tests passed on that Pi. The terminal layout displayed live time and weather, including after installation as a systemd service. This does not guarantee compatibility with other display variants.

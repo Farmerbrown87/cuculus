@@ -54,3 +54,13 @@ class VendorBufferTests(unittest.TestCase):
             data=self.pack(self.stub,im)
             self.assertEqual(len(data),33600)
             self.assertGreater(len(set(data)),4)
+
+
+    def test_optional_cuckoo_frames_pack_to_expected_size(self):
+        now,wx,notice=clock.demo_data(clock.ZoneInfo("Europe/London"))
+        for mode in ("daylight","message"):
+            im=clock.render("terminal",now,wx,notice,demo=True,
+                            terminal_footer=mode,show_cuculus_icon=True)
+            data=self.pack(self.stub,im)
+            self.assertEqual(len(data),33600)
+            self.assertGreater(len(set(data)),4)

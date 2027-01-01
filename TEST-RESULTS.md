@@ -43,3 +43,9 @@ Run the tests from the project directory as described in README.md. Check the ph
 - The real Open-Meteo request for a general Isle of Wight location returned 08:06 sunrise and 16:10 sunset on 1 January; the actual CLI rendered a 480 × 280 frame correctly. No private configuration or live weather cache is included in the repository.
 - Visually reviewed the native Terminal preview with and without the IP line. The other three faces remain pixel-identical to the previous committed preview. Regenerated the four-face comparison and A4 print proof.
 - No physical display refresh was attempted for this update; existing 180-second hardware and 900-second weather intervals remain unchanged.
+
+## Optional Cuculus mascot (1 January 2027)
+
+- The static cuckoo avatar is bundled in full colour (transparent 512 × 512 PNG) and as a high-contrast 52 × 52 grayscale PNG using exactly the Waveshare palette. The avatar is opt-in, off by default, and does not require network access.
+- All 36 tests passed on the cloud computer, including the four new application tests and the vendor packing test for both optional mascot modes. The standard terminal screen and other layouts remain unchanged when the switch is off. A missing asset falls back to the standard screen.
+- Visually inspected the two footer modes. No physical Pi or panel changes were made.

@@ -152,6 +152,57 @@ class DaylightTests(unittest.TestCase):
             self.assertEqual(result.returncode,1)
             self.assertIn(b"terminal_footer",result.stderr)
 
+class CuculusIconTests(unittest.TestCase):
+    def test_asset_native_dimensions_and_exact_palette(self):
+        icon=clock.cuculus_icon()
+        self.assertEqual(icon.size,(52,52))
+        self.assertEqual(icon.mode,"L")
+        self.assertEqual(set(icon.tobytes()),set(clock.PALETTE))
+
+    def test_default_off_and_footer_only_for_both_modes(self):
+        now,wx,notice=clock.demo_data(NOW.tzinfo)
+        for mode in ("daylight","message"):
+            with self.subTest(mode=mode):
+                baseline=clock.render("terminal",now,wx,notice,terminal_footer=mode)
+                self.assertEqual(baseline.tobytes(),clock.render("terminal",now,wx,notice,
+                    terminal_footer=mode,show_cuculus_icon=False).tobytes())
+                changed=clock.render("terminal",now,wx,notice,terminal_footer=mode,show_cuculus_icon=True)
+                self.assertNotEqual(baseline.tobytes(),changed.tobytes())
+                self.assertGreaterEqual(ImageChops.difference(baseline,changed).getbbox()[1],212)
+                x=214 if mode=="daylight" else 414
+                self.assertEqual(changed.crop((x,219,x+52,271)).tobytes(),clock.cuculus_icon().tobytes())
+                self.assertEqual(changed.size,(480,280))
+                self.assertEqual(set(changed.tobytes()),set(clock.PALETTE))
+        for layout in ("instrument","railway","almanac"):
+            self.assertEqual(clock.render(layout,now,wx,notice).tobytes(),
+                clock.render(layout,now,wx,notice,show_cuculus_icon=True).tobytes())
+
+    @patch("clock.cuculus_icon",side_effect=OSError("missing"))
+    def test_missing_icon_does_not_stop_clock(self,mock):
+        now,wx,notice=clock.demo_data(NOW.tzinfo)
+        with self.assertLogs("corvus-clock",level="WARNING"):
+            frame=clock.render("terminal",now,wx,notice,show_cuculus_icon=True)
+        self.assertEqual(frame.tobytes(),clock.render("terminal",now,wx,notice).tobytes())
+
+    def test_cli_config_and_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg=Path(tmp)/"config.json"
+            cfg.write_text(json.dumps({"show_cuculus_icon":True}))
+            on,off=Path(tmp)/"on.png",Path(tmp)/"off.png"
+            for out,extra in [(on,[]),(off,["--no-show-cuculus-icon"])]:
+                run=subprocess.run([sys.executable,str(ROOT/"clock.py"),"--config",str(cfg),
+                    "--demo","--layout","terminal","--out",str(out),*extra],
+                    capture_output=True,timeout=15)
+                self.assertEqual(run.returncode,0,run.stderr)
+            self.assertNotEqual(on.read_bytes(),off.read_bytes())
+            cfg.write_text(json.dumps({"show_cuculus_icon":False}))
+            override=Path(tmp)/"override.png"
+            run=subprocess.run([sys.executable,str(ROOT/"clock.py"),"--config",str(cfg),
+                "--demo","--layout","terminal","--out",str(override),"--show-cuculus-icon"],
+                capture_output=True,timeout=15)
+            self.assertEqual(run.returncode,0,run.stderr)
+            self.assertEqual(override.read_bytes(),on.read_bytes())
+
 class TerminalIdentityTests(unittest.TestCase):
     @patch("clock.socket.gethostname", return_value="smart-pi")
     def test_hostname_default_and_override(self, gethostname):

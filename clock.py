@@ -389,7 +389,7 @@ def local_ipv4():
     return None
 
 
-def instrument(d, now, wx, notice, place, demo, *, monospace=False, hostname="CUCULUS", ip_address=None, terminal_footer="daylight"):
+def instrument(d, now, wx, notice, place, demo, *, monospace=False, hostname="CUCULUS", ip_address=None, terminal_footer="daylight", show_cuculus_icon=False):
     weekday, date = date_parts(now)
     # Keep / TTY visible even when the hostname is unusually long.
     if monospace:
@@ -418,22 +418,27 @@ def instrument(d, now, wx, notice, place, demo, *, monospace=False, hostname="CU
         draw_fit(d, status, (329,190,137,15), 12, style="mono", align="center")
         if terminal_footer == "daylight":
             day_matches = wx.solar_date == now.date().isoformat()
-            d.line((240,220,240,268), fill=BLACK, width=1)
-            for x, label, value in ((15, "SUNRISE", wx.sunrise),
-                                    (253, "SUNSET", wx.sunset)):
-                draw_fit(d,label,(x,216,212,16),15,style="monobold",align="center")
+            if show_cuculus_icon:
+                columns = ((15,198,"SUNRISE",wx.sunrise), (267,198,"SUNSET",wx.sunset))
+            else:
+                d.line((240,220,240,268), fill=BLACK, width=1)
+                columns = ((15,212,"SUNRISE",wx.sunrise), (253,212,"SUNSET",wx.sunset))
+            for x, width, label, value in columns:
+                draw_fit(d,label,(x,216,width,16),15,style="monobold",align="center")
                 draw_fit(d,value if day_matches and value else "--:--",
-                         (x,235,212,36),32,style="monobold",align="center")
+                         (x,235,width,36),32,style="monobold",align="center")
             return
     draw_fit(d,"CORVUS / MESSAGE",(15,216,230,14),13,style="monobold")
     if not monospace:
         draw_fit(d,status,(273,216,192,14),13,style="mono",align="right")
-    wrap_notice(d, ("> " if monospace else "") + (notice or "No new messages."), (15,234,450,39), size=17 if monospace else 18, lines=2, style="mono" if monospace else "sans")
+    notice_width = 389 if monospace and show_cuculus_icon else 450
+    wrap_notice(d, ("> " if monospace else "") + (notice or "No new messages."), (15,234,notice_width,39), size=17 if monospace else 18, lines=2, style="mono" if monospace else "sans")
 
 
-def terminal(d, now, wx, notice, place, demo, *, hostname="CUCULUS", ip_address=None, terminal_footer="daylight"):
+def terminal(d, now, wx, notice, place, demo, *, hostname="CUCULUS", ip_address=None, terminal_footer="daylight", show_cuculus_icon=False):
     instrument(d, now, wx, notice, place, demo, monospace=True,
-               hostname=hostname, ip_address=ip_address, terminal_footer=terminal_footer)
+               hostname=hostname, ip_address=ip_address, terminal_footer=terminal_footer,
+               show_cuculus_icon=show_cuculus_icon)
 
 
 def railway(d, now, wx, notice, place, demo):
@@ -485,7 +490,18 @@ def almanac(d, now, wx, notice, place, demo):
     draw_fit(d,"DEMO" if demo else weather_status(wx,now),(211,256,253,15),13,style="mono")
 
 
-def render(layout, now, wx, notice="", place="London", demo=False, *, hostname="CUCULUS", ip_address=None, terminal_footer="daylight"):
+@lru_cache(maxsize=1)
+def cuculus_icon():
+    """Bundled native-resolution avatar, exactly the panel's four greys."""
+    with Image.open(ROOT / "assets" / "cuculus-icon.png") as source:
+        if source.size != (52, 52) or source.mode != "L":
+            raise ValueError("Cuculus icon must be a 52x52 grayscale PNG")
+        if not set(source.tobytes()) <= set(PALETTE):
+            raise ValueError("Cuculus icon has unsupported greys")
+        return source.copy()
+
+
+def render(layout, now, wx, notice="", place="London", demo=False, *, hostname="CUCULUS", ip_address=None, terminal_footer="daylight", show_cuculus_icon=False):
     if layout not in LAYOUTS:
         raise ValueError("Unknown layout")
     image = Image.new("L", (WIDTH, HEIGHT), WHITE)
@@ -494,8 +510,18 @@ def render(layout, now, wx, notice="", place="London", demo=False, *, hostname="
     if layout == "terminal":
         if terminal_footer not in ("daylight", "message"):
             raise ValueError("terminal_footer must be daylight or message")
+        if not isinstance(show_cuculus_icon, bool):
+            raise ValueError("show_cuculus_icon must be true or false")
+        icon = None
+        if show_cuculus_icon:
+            try:
+                icon = cuculus_icon()
+            except (OSError, ValueError) as exc:
+                LOG.warning("Cuculus icon unavailable: %s", exc)
         terminal(*args, hostname=safe_text(hostname,63).upper(), ip_address=ip_address,
-                 terminal_footer=terminal_footer)
+                 terminal_footer=terminal_footer, show_cuculus_icon=icon is not None)
+        if icon is not None:
+            image.paste(icon, (214 if terminal_footer == "daylight" else 414, 219))
     else:
         {"instrument":instrument,"railway":railway,"almanac":almanac}[layout](*args)
     # The Waveshare 3.7-inch driver's four exact input tones are
@@ -556,6 +582,8 @@ def main(argv=None):
     parser.add_argument("--layout", choices=LAYOUTS)
     parser.add_argument("--show-ip", action=argparse.BooleanOptionalAction, default=None,
                         help="Show local IPv4 address on the terminal face")
+    parser.add_argument("--show-cuculus-icon", action=argparse.BooleanOptionalAction, default=None,
+                        help="Show the optional cuckoo avatar on the terminal face")
     parser.add_argument("--out", type=Path, default=ROOT/"clock.png")
     parser.add_argument("--demo", action="store_true", help="Fixed sample data; no network")
     parser.add_argument("--offline", action="store_true", help="No weather API calls")
@@ -585,6 +613,9 @@ def main(argv=None):
         terminal_footer = cfg.get("terminal_footer", "daylight")
         if terminal_footer not in ("daylight", "message"):
             raise ValueError("terminal_footer must be daylight or message")
+        show_icon = cfg.get("show_cuculus_icon", False) if args.show_cuculus_icon is None else args.show_cuculus_icon
+        if not isinstance(show_icon, bool):
+            raise ValueError("show_cuculus_icon must be true or false")
         while True:
             if args.demo:
                 now,wx,notice = demo_data(tz)
@@ -598,7 +629,7 @@ def main(argv=None):
             if layout == "terminal" and show_ip:
                 ip_address = "192.0.2.42" if args.demo else (local_ipv4() or "UNAVAILABLE")
             image = render(layout,now,wx,notice,place,args.demo,hostname=hostname,
-                           ip_address=ip_address,terminal_footer=terminal_footer)
+                           ip_address=ip_address,terminal_footer=terminal_footer,show_cuculus_icon=show_icon)
             args.out.parent.mkdir(parents=True,exist_ok=True)
             image.save(args.out)
             if args.hardware:

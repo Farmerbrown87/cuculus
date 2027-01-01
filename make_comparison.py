@@ -31,3 +31,7 @@ for i,(name,subtitle,layout) in enumerate(faces):
 out.save(out_dir/"clock-face-comparison.png")
 # Additional opt-in Terminal example with a reserved documentation IP.
 render("terminal",now,weather,notice,demo=True,ip_address="192.0.2.42").save(out_dir/"terminal-ip.png")
+
+# Optional icon preview; both features are opt-in.
+render("terminal",now,weather,notice,demo=True,ip_address="192.0.2.42",
+       show_cuculus_icon=True).save(out_dir/"terminal-cuculus.png")
