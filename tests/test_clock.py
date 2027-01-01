@@ -22,7 +22,8 @@ STAMP = NOW.timestamp()
 CFG = {"latitude":51.51,"longitude":-0.13,"timezone":"Europe/London"}
 API = {
     "current": {"temperature_2m": 7.2, "weather_code": 2, "is_day": 1},
-    "daily": {"time":["2026-12-26"],"temperature_2m_min":[3.1],"temperature_2m_max":[8.2]},
+    "daily": {"time":["2026-12-26"],"temperature_2m_min":[3.1],"temperature_2m_max":[8.2],
+              "sunrise":["2026-12-26T08:06"],"sunset":["2026-12-26T16:06"]},
 }
 SENDER = mail.DEFAULT_SENDER
 
@@ -78,6 +79,78 @@ class RendererTests(unittest.TestCase):
     def test_dst(self):
         utc=datetime(2026,7,1,12,0,tzinfo=timezone.utc)
         self.assertEqual(utc.astimezone(ZoneInfo("Europe/London")).strftime("%H:%M"),"13:00")
+
+class DaylightTests(unittest.TestCase):
+    def test_terminal_daylight_footer_and_weather_status(self):
+        wx=clock.wx_from_api(API,STAMP)
+        with patch("clock.draw_fit", wraps=clock.draw_fit) as draw:
+            image=clock.render("terminal",NOW,wx,"Hidden message")
+        calls={call.args[1]:call.args[2] for call in draw.call_args_list}
+        for label in ("SUNRISE","SUNSET","08:06","16:06"):
+            self.assertGreaterEqual(calls[label][1],212)
+        self.assertLess(calls["WX 14:27"][1],208)
+        self.assertNotIn("CORVUS / MESSAGE",calls)
+        self.assertEqual(image.getpixel((0,212)),clock.WHITE)
+        self.assertEqual(image.size,(480,280))
+        self.assertEqual(set(image.tobytes()),set(clock.PALETTE))
+
+    def test_terminal_message_option(self):
+        wx=clock.wx_from_api(API,STAMP)
+        with patch("clock.draw_fit", wraps=clock.draw_fit) as draw:
+            image=clock.render("terminal",NOW,wx,"Hello from Corvus",terminal_footer="message")
+        labels=[call.args[1] for call in draw.call_args_list]
+        self.assertIn("CORVUS / MESSAGE",labels)
+        self.assertIn("> Hello from Corvus",labels)
+        self.assertNotIn("SUNRISE",labels)
+        self.assertEqual(image.getpixel((0,212)),clock.WHITE)
+
+    def test_invalid_or_missing_solar_data_including_old_cache(self):
+        for invalid in ({}, {"sunrise":[None],"sunset":["bad"]},
+                        {"sunrise":["2026-12-25T08:06"],"sunset":["2026-12-27T16:06"]}):
+            old = {"current":API["current"],"daily":{
+                k:v for k,v in API["daily"].items() if k not in ("sunrise","sunset")}}
+            old["daily"].update(invalid)
+            wx=clock.wx_from_api(old,STAMP)
+            self.assertIsNone(wx.sunrise)
+            self.assertIsNone(wx.sunset)
+            self.assertEqual(wx.temperature,"7°C")
+
+    def test_solar_data_not_rendered_the_next_day(self):
+        wx=clock.wx_from_api(API,STAMP)
+        tomorrow=NOW.replace(day=27,hour=0,minute=0)
+        with patch("clock.draw_fit", wraps=clock.draw_fit) as draw:
+            clock.render("terminal",tomorrow,wx)
+        labels=[call.args[1] for call in draw.call_args_list]
+        self.assertEqual(labels.count("--:--"),2)
+        self.assertNotIn("08:06",labels)
+
+    def test_summer_solar_times_stay_local(self):
+        data={"current":API["current"],"daily":{**API["daily"],"time":["2027-07-01"],
+              "sunrise":["2027-07-01T04:55"],"sunset":["2027-07-01T21:19"]}}
+        now=datetime(2027,7,1,12,tzinfo=NOW.tzinfo)
+        wx=clock.wx_from_api(data,now.timestamp())
+        self.assertEqual((wx.sunrise,wx.sunset),("04:55","21:19"))
+        with patch("clock.draw_fit", wraps=clock.draw_fit) as draw:
+            clock.render("terminal",now,wx)
+        labels=[call.args[1] for call in draw.call_args_list]
+        self.assertIn("04:55",labels)
+        self.assertIn("21:19",labels)
+
+    def test_cli_footer_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg=Path(tmp)/"config.json"
+            a,b=Path(tmp)/"a.png",Path(tmp)/"b.png"
+            for out,settings in [(a,{}),(b,{"terminal_footer":"message"})]:
+                cfg.write_text(json.dumps(settings))
+                result=subprocess.run([sys.executable,str(ROOT/"clock.py"),"--config",str(cfg),
+                    "--demo","--layout","terminal","--out",str(out)],capture_output=True,timeout=15)
+                self.assertEqual(result.returncode,0,result.stderr)
+            self.assertNotEqual(a.read_bytes(),b.read_bytes())
+            cfg.write_text(json.dumps({"terminal_footer":"invalid"}))
+            result=subprocess.run([sys.executable,str(ROOT/"clock.py"),"--config",str(cfg),
+                "--demo","--layout","terminal","--out",str(a)],capture_output=True,timeout=15)
+            self.assertEqual(result.returncode,1)
+            self.assertIn(b"terminal_footer",result.stderr)
 
 class TerminalIdentityTests(unittest.TestCase):
     @patch("clock.socket.gethostname", return_value="smart-pi")
@@ -142,6 +215,8 @@ class WeatherTests(unittest.TestCase):
         self.assertEqual(wx.temperature,"7°C")
         self.assertEqual(wx.condition,"Partly cloudy")
         self.assertEqual(wx.range_text,"H 8°  L 3°")
+        self.assertEqual((wx.sunrise, wx.sunset, wx.solar_date),("08:06","16:06","2026-12-26"))
+        self.assertIn("daily=temperature_2m_max%2Ctemperature_2m_min%2Csunrise%2Csunset",open_url.call_args.args[0])
         self.assertIn("current=temperature_2m%2Cweather_code%2Cis_day",open_url.call_args.args[0])
         self.assertTrue(self.cache.exists())
         self.assertEqual(clock.fetch_weather(CFG,self.cache,now=STAMP+60),wx)
@@ -156,6 +231,7 @@ class WeatherTests(unittest.TestCase):
         wx=clock.fetch_weather(CFG,self.cache,now=STAMP+901)
         self.assertTrue(wx.stale)
         self.assertEqual(wx.temperature,"7°C")
+        self.assertEqual((wx.sunrise,wx.sunset),("08:06","16:06"))
         wx=clock.fetch_weather(CFG,self.cache,now=STAMP+7201)
         self.assertIsNone(wx.temp)
 
@@ -174,6 +250,8 @@ class WeatherTests(unittest.TestCase):
         self.assertTrue(wx.stale)
         self.assertIsNone(wx.high)
         self.assertIsNone(wx.low)
+        self.assertIsNone(wx.sunrise)
+        self.assertIsNone(wx.sunset)
         mock.assert_not_called()
 
     @patch("clock.urlopen")

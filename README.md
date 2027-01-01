@@ -9,9 +9,9 @@ The screen images really are made by `clock.py`: not AI illustrations, screensho
 - **Instrument** — my recommendation. The time and date are prominent, outdoor weather has its own column, and a Corvus message has a generous two-line strip. The panel looks like a little technical instrument.
 - **Railway** — split-flap-inspired clock figures with hinge details. Excellent time readability, though the weather is smaller.
 - **Almanac** — an understated printed-page look. Elegant, but the thin serif strokes and narrower message column may be less legible at arm's length.
-- **Terminal** — the same Instrument layout in monospace throughout, with a subtle shell-prompt message prefix. Choose with `--layout terminal`; the default remains Instrument.
+- **Terminal** — a monospace instrument layout with the local daily sunrise and sunset in a high-contrast footer and the weather timestamp in the weather column. Choose with `--layout terminal`; the default remains Instrument.
 
-All show 24-hour UK time, weekday/date, outside temperature in Celsius, a condition icon, today's forecast high and low, and a short notice. The weather is model data, not an indoor temperature sensor. The sample message and weather in the four previews are fictional. For a real-size readability check, print the included A4 proof at 100% (no fit-to-page); the active area is 81.12 × 47.32 mm.
+All show 24-hour UK time, weekday/date, outside temperature in Celsius, a condition icon, today's forecast high and low, and either a short notice or, on the Terminal face, today's sunrise and sunset. The weather is model data, not an indoor temperature sensor. The sample message and weather in the four previews are fictional. For a real-size readability check, print the included A4 proof at 100% (no fit-to-page); the active area is 81.12 × 47.32 mm.
 
 ## 1. Try it without the display
 
@@ -46,9 +46,11 @@ python3 clock.py --offline --out clock.png
 
 Copy `config.example.json` to `config.json`. The example uses central London; edit your local copy for `layout`, `place`, `latitude`, `longitude` and `timezone`. The clock uses the Pi's system time and handles GMT/BST via Europe/London. Enable normal time synchronisation on the Pi.
 
-Weather from [Open-Meteo](https://open-meteo.com/en/docs) is fetched at most once per 15 minutes when successful, with a seven-second network timeout. If offline, a recent cache is marked stale after 15 minutes; after two hours it is unavailable rather than inventing values. Yesterday's high/low is not reused as today's. The weather timestamp is the local time we last fetched data, not a physical sensor reading. Weather errors do not prevent the time rendering.
+Weather from [Open-Meteo](https://open-meteo.com/en/docs) is fetched at most once per 15 minutes when successful, with a seven-second network timeout. If offline, a recent cache is marked stale after 15 minutes; after two hours it is unavailable rather than inventing values. Yesterday's high/low or sunrise/sunset is not reused as today's. Sunrise and sunset come from the same daily forecast request, in the configured time zone; if they are not available, the Terminal face shows `--:--`. An older cache without solar fields is compatible and will acquire them with the next successful weather refresh. The weather timestamp is the local time we last fetched data, not a physical sensor reading. Weather errors do not prevent the time rendering.
 
-### Terminal identity and network status
+### Terminal daylight footer, identity and network status
+
+The Terminal footer defaults to today's sunrise and sunset, in black on white. Set `"terminal_footer": "message"` in your local config to restore the two-line Corvus notice panel. Both modes group the WX timestamp with the weather information. Other faces retain their original notice panels.
 
 The Terminal header uses the actual system hostname, in capitals (for example, `CUCULUS / TTY`). Set the optional `terminal_hostname` string in your local config to override that title; leave it `null` to use the host name automatically.
 

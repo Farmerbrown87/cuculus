@@ -5,5 +5,6 @@
   "longitude": -0.13,
   "timezone": "Europe/London",
   "terminal_hostname": null,
-  "show_ip": false
+  "show_ip": false,
+  "terminal_footer": "daylight"
 }

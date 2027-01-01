@@ -35,3 +35,11 @@ Run the tests from the project directory as described in README.md. Check the ph
 
 - Automatic hostname (override optional) and optional IP line added. 22 application tests passed, including hostname overrides, route-table discovery, isolated LAN fallback, unavailable address handling, and CLI/config toggles. The three vendor-packing tests were skipped because the vendor driver was not supplied for this run.
 - The new terminal preview contains only fictional demo data. The IP line is within the unused space under the date; no other face changes. Real Pi hardware was not modified or retested for this update.
+
+## Terminal daylight footer (1 January 2027)
+
+- All 31 automated tests passed (28 application tests and 3 vendor buffer-packing tests using the same Waveshare driver blob SHA `37685680b512f871d7fa1d258596753c43a1a931`).
+- New coverage verifies the default daylight footer, optional message mode, the WX timestamp position, missing and invalid solar values, local DST-aware time handling, old cache compatibility, and avoiding yesterday's sunrise/sunset after midnight.
+- The real Open-Meteo request for a general Isle of Wight location returned 08:06 sunrise and 16:10 sunset on 1 January; the actual CLI rendered a 480 × 280 frame correctly. No private configuration or live weather cache is included in the repository.
+- Visually reviewed the native Terminal preview with and without the IP line. The other three faces remain pixel-identical to the previous committed preview. Regenerated the four-face comparison and A4 print proof.
+- No physical display refresh was attempted for this update; existing 180-second hardware and 900-second weather intervals remain unchanged.

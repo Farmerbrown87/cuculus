@@ -53,6 +53,9 @@ class Weather:
     is_day: bool = True
     fetched: float = 0
     stale: bool = False
+    sunrise: Optional[str] = None
+    sunset: Optional[str] = None
+    solar_date: Optional[str] = None
 
     @property
     def condition(self) -> str:
@@ -118,6 +121,20 @@ def valid_number(value, minimum=-100, maximum=100):
     return float(value)
 
 
+def solar_time(daily: dict, key: str, day: Optional[str]) -> Optional[str]:
+    """Parse local ISO-8601 times from Open-Meteo; missing/polar values are OK."""
+    try:
+        value = daily[key][0]
+        if not isinstance(value, str) or "T" not in value:
+            return None
+        stamp = datetime.fromisoformat(value)
+        if stamp.date().isoformat() == day:
+            return stamp.strftime("%H:%M")
+    except (KeyError, IndexError, TypeError, ValueError):
+        pass
+    return None
+
+
 def wx_from_api(obj: dict, fetched: float) -> Weather:
     current, daily = obj["current"], obj["daily"]
     code = current["weather_code"]
@@ -126,11 +143,14 @@ def wx_from_api(obj: dict, fetched: float) -> Weather:
     is_day = current["is_day"]
     if is_day not in (0, 1):
         raise ValueError("Invalid day/night value")
+    day = daily.get("time", [None])[0]
     return Weather(
         temp=valid_number(current["temperature_2m"]),
         low=valid_number(daily["temperature_2m_min"][0]),
         high=valid_number(daily["temperature_2m_max"][0]),
         code=code, is_day=bool(is_day), fetched=fetched,
+        sunrise=solar_time(daily, "sunrise", day),
+        sunset=solar_time(daily, "sunset", day), solar_date=day,
     )
 
 
@@ -152,7 +172,7 @@ def fetch_weather(cfg: dict, cache: Path, *, offline=False, now=None) -> Weather
             cached_day = saved["data"]["daily"].get("time", [""])[0]
             if cached_day != today:
                 # Yesterday's forecast range must not be labelled as today's.
-                previous = replace(previous, low=None, high=None)
+                previous = replace(previous, low=None, high=None, sunrise=None, sunset=None, solar_date=None)
             elif now - stamp < WEATHER_TTL:
                 return previous
     except (FileNotFoundError, OSError, KeyError, TypeError, ValueError, IndexError):
@@ -161,7 +181,7 @@ def fetch_weather(cfg: dict, cache: Path, *, offline=False, now=None) -> Weather
         params = urlencode({
             "latitude": location[0], "longitude": location[1],
             "current": "temperature_2m,weather_code,is_day",
-            "daily": "temperature_2m_max,temperature_2m_min",
+            "daily": "temperature_2m_max,temperature_2m_min,sunrise,sunset",
             "temperature_unit": "celsius", "forecast_days": 1,
             "timezone": location[2],
         })
@@ -177,8 +197,7 @@ def fetch_weather(cfg: dict, cache: Path, *, offline=False, now=None) -> Weather
         except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
             LOG.warning("Weather unavailable: %s", exc)
     if previous:
-        return Weather(previous.temp, previous.low, previous.high, previous.code,
-                       previous.is_day, previous.fetched, stale=True)
+        return replace(previous, stale=True)
     return Weather()
 
 
@@ -370,7 +389,7 @@ def local_ipv4():
     return None
 
 
-def instrument(d, now, wx, notice, place, demo, *, monospace=False, hostname="CUCULUS", ip_address=None):
+def instrument(d, now, wx, notice, place, demo, *, monospace=False, hostname="CUCULUS", ip_address=None, terminal_footer="daylight"):
     weekday, date = date_parts(now)
     # Keep / TTY visible even when the hostname is unusually long.
     if monospace:
@@ -392,15 +411,29 @@ def instrument(d, now, wx, notice, place, demo, *, monospace=False, hostname="CU
     draw_fit(d, wx.temperature, (333,83,132,55), 51, style="monobold" if monospace else "bold", align="center")
     draw_fit(d, wx.condition, (330,142,137,21), 16, style="monobold" if monospace else "bold", align="center")
     draw_fit(d, wx.range_text, (328,169,139,19), 15, style="mono", align="center")
-    d.rectangle((0,208,479,279), fill=LIGHT)
+    status = "DEMO" if demo else weather_status(wx, now)
+    d.rectangle((0,208,479,279), fill=WHITE if monospace else LIGHT)
     d.rectangle((0,208,479,211), fill=BLACK)
+    if monospace:
+        draw_fit(d, status, (329,190,137,15), 12, style="mono", align="center")
+        if terminal_footer == "daylight":
+            day_matches = wx.solar_date == now.date().isoformat()
+            d.line((240,220,240,268), fill=BLACK, width=1)
+            for x, label, value in ((15, "SUNRISE", wx.sunrise),
+                                    (253, "SUNSET", wx.sunset)):
+                draw_fit(d,label,(x,216,212,16),15,style="monobold",align="center")
+                draw_fit(d,value if day_matches and value else "--:--",
+                         (x,235,212,36),32,style="monobold",align="center")
+            return
     draw_fit(d,"CORVUS / MESSAGE",(15,216,230,14),13,style="monobold")
-    draw_fit(d,"DEMO" if demo else weather_status(wx,now),(273,216,192,14),13,style="mono",align="right")
+    if not monospace:
+        draw_fit(d,status,(273,216,192,14),13,style="mono",align="right")
     wrap_notice(d, ("> " if monospace else "") + (notice or "No new messages."), (15,234,450,39), size=17 if monospace else 18, lines=2, style="mono" if monospace else "sans")
 
 
-def terminal(d, now, wx, notice, place, demo, *, hostname="CUCULUS", ip_address=None):
-    instrument(d, now, wx, notice, place, demo, monospace=True, hostname=hostname, ip_address=ip_address)
+def terminal(d, now, wx, notice, place, demo, *, hostname="CUCULUS", ip_address=None, terminal_footer="daylight"):
+    instrument(d, now, wx, notice, place, demo, monospace=True,
+               hostname=hostname, ip_address=ip_address, terminal_footer=terminal_footer)
 
 
 def railway(d, now, wx, notice, place, demo):
@@ -452,14 +485,17 @@ def almanac(d, now, wx, notice, place, demo):
     draw_fit(d,"DEMO" if demo else weather_status(wx,now),(211,256,253,15),13,style="mono")
 
 
-def render(layout, now, wx, notice="", place="London", demo=False, *, hostname="CUCULUS", ip_address=None):
+def render(layout, now, wx, notice="", place="London", demo=False, *, hostname="CUCULUS", ip_address=None, terminal_footer="daylight"):
     if layout not in LAYOUTS:
         raise ValueError("Unknown layout")
     image = Image.new("L", (WIDTH, HEIGHT), WHITE)
     draw = ImageDraw.Draw(image)
     args = (draw, now, wx, safe_text(notice), safe_text(place,80), demo)
     if layout == "terminal":
-        terminal(*args, hostname=safe_text(hostname,63).upper(), ip_address=ip_address)
+        if terminal_footer not in ("daylight", "message"):
+            raise ValueError("terminal_footer must be daylight or message")
+        terminal(*args, hostname=safe_text(hostname,63).upper(), ip_address=ip_address,
+                 terminal_footer=terminal_footer)
     else:
         {"instrument":instrument,"railway":railway,"almanac":almanac}[layout](*args)
     # The Waveshare 3.7-inch driver's four exact input tones are
@@ -509,7 +545,8 @@ def show_panel(image, driver_dir: Optional[Path], *, rotate=False):
 
 def demo_data(tz):
     now = datetime(2026,12,26,14,27,tzinfo=tz)
-    wx = Weather(7,3,8,2,True,now.timestamp())
+    wx = Weather(7,3,8,2,True,now.timestamp(), sunrise="08:06", sunset="16:06",
+                 solar_date=now.date().isoformat())
     return now,wx,"A quiet afternoon. Time for a cup of tea."
 
 
@@ -545,6 +582,9 @@ def main(argv=None):
         show_ip = cfg.get("show_ip", False) if args.show_ip is None else args.show_ip
         if not isinstance(show_ip, bool):
             raise ValueError("show_ip must be true or false")
+        terminal_footer = cfg.get("terminal_footer", "daylight")
+        if terminal_footer not in ("daylight", "message"):
+            raise ValueError("terminal_footer must be daylight or message")
         while True:
             if args.demo:
                 now,wx,notice = demo_data(tz)
@@ -557,7 +597,8 @@ def main(argv=None):
             ip_address = None
             if layout == "terminal" and show_ip:
                 ip_address = "192.0.2.42" if args.demo else (local_ipv4() or "UNAVAILABLE")
-            image = render(layout,now,wx,notice,place,args.demo,hostname=hostname,ip_address=ip_address)
+            image = render(layout,now,wx,notice,place,args.demo,hostname=hostname,
+                           ip_address=ip_address,terminal_footer=terminal_footer)
             args.out.parent.mkdir(parents=True,exist_ok=True)
             image.save(args.out)
             if args.hardware:
